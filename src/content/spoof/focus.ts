@@ -1,10 +1,10 @@
 import type { SpoofContext } from '../context';
 import { patchEventAttribute } from './attributes';
 
+// Focus owns window.onblur/onfocus handler attributes. Event suppression must
+// not take them over; it only controls addEventListener delivery in events.ts.
 function isFocusSuppressed(ctx: SpoofContext): boolean {
-  return (
-    ctx.config.active && (ctx.config.features.focus || ctx.config.features.events)
-  );
+  return ctx.config.active && ctx.config.features.focus;
 }
 
 export function installFocus(ctx: SpoofContext): void {

@@ -33,10 +33,16 @@ function captureOf(options: boolean | AddEventListenerOptions | EventListenerOpt
   return typeof options === 'boolean' ? options : options?.capture === true;
 }
 
+// Visibility owns the document properties; Event suppression owns the events.
+// Do not OR these flags together: the Visibility checkbox must not start
+// swallowing visibilitychange listeners on its own.
 function isVisibilitySuppressed(ctx: SpoofContext): boolean {
-  return ctx.config.active && (ctx.config.features.visibility || ctx.config.features.events);
+  return ctx.config.active && ctx.config.features.events;
 }
 
+// Focus and Event suppression both hide window blur/focus delivery: Focus
+// alone keeps hasFocus()/handler attributes coherent, while Event suppression
+// alone drops listeners. Either flag is sufficient here.
 function isFocusSuppressed(ctx: SpoofContext): boolean {
   return ctx.config.active && (ctx.config.features.focus || ctx.config.features.events);
 }
