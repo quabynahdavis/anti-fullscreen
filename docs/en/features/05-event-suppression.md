@@ -17,17 +17,21 @@ stream tell the same story.
 | `focusin` | any | **no — deliberately** |
 | `focusout` | any | **no — deliberately** |
 
-Everything not listed in that table is outside the filtered set in the current
-implementation, including `pagehide`/`pageshow` and element-level `blur`/`focus`.
-Those are stated as behavior of the events module rather than as a guarantee, so
-confirm the exclusion list there before depending on it.
+The `document.onvisibilitychange` handler attribute is patched too, using the
+same predicate, so a page that assigns a handler instead of calling
+`addEventListener` is covered as well.
 
-The scope matters: the filter is applied to listeners whose target is the
-window for `blur`/`focus`, and to the visibility events wherever they are
-observed. Element-level `blur`/`focus` (an input losing focus, for example) are
-left alone, because suppressing those would break ordinary form behavior without
-helping the tab-level story. The exact targeting rule is in the events module;
-this table describes the intended contract.
+Everything not listed in that table is outside the filtered set, including
+`pagehide`/`pageshow`, `freeze`/`resume` if the browser dispatches them, and
+element-level `blur`/`focus`.
+
+The scope is precise: `shouldDrop()` drops a registration when the event type is
+one of the three visibility events, or when the type is `blur`/`focus` **and the
+registration target is `window`**. Element-level `blur`/`focus` (an input losing
+focus, for example) are left alone, because suppressing those would break
+ordinary form behavior without helping the tab-level story. Dropped
+registrations are remembered per target, so a later `removeEventListener` with the
+matching listener and capture flag succeeds instead of silently failing.
 
 `focusin` and `focusout` are intentionally not filtered. They bubble, they are
 used by form validation and by accessibility tooling, and blocking them produces
@@ -62,8 +66,9 @@ any page script can register its own listeners. Two consequences follow:
 
 Suppression is not "event never dispatched": for `focusin`/`focusout` and the
 events listed as not filtered, dispatch is normal. For the filtered set, the
-observable effect is that a listener registered through `addEventListener` on the
-window/document never receives the callback while the feature is active.
+registration itself is dropped: a page calling `addEventListener` on the window
+or document does not get attached to the real event target while the predicate
+holds, so the callback never runs.
 
 ## Interaction with the focus and visibility modules
 
@@ -73,9 +78,15 @@ they compose:
 | Configuration | `document.hidden` | `visibilitychange` delivered | window `blur` delivered |
 | --- | --- | --- | --- |
 | All off | real | yes | yes |
-| Visibility only | `false` | yes (real event, contradicts property) | yes |
+| Visibility only (Focus off) | `false` | yes (real event, contradicts property) | yes |
 | Events only | real | no | no |
-| Both on | `false` | no | no |
+| Visibility + Events | `false` | no | no |
+| Focus on, everything else off | real | yes | no |
+
+The rows above assume **Focus is off** except the last one. Focus independently
+suppresses window `blur`/`focus` listeners (and the `window.onblur` /
+`window.onfocus` attributes), so a "Visibility only" configuration still
+delivers `blur` only when Focus is also off.
 
 The "visibility only" row is the interesting one: the page is told it is visible
 by the property but still receives the real transition event. That combination
@@ -95,10 +106,12 @@ document.addEventListener('focusin', () => log.push('focusin'));
 log; // with events on: [] for the first three; focusin entries may appear
 ```
 
-Check the negative case as carefully as the positive one: with the module off,
-`log` must contain the real events. If it stays empty with the feature off, the
-patch is not delegating correctly — a bug in the stealth layer, not the feature
-(see [06-stealth-hardening.md](06-stealth-hardening.md)).
+Check the negative case as carefully as the positive one: with **both** the
+events and focus modules off, `log` must contain the real events. Turning events
+off alone is not enough, because Focus keeps suppressing window `blur`/`focus`
+on its own. If the events stay missing with both off, the patch is not delegating
+correctly — a bug in the stealth layer, not the feature (see
+[06-stealth-hardening.md](06-stealth-hardening.md)).
 
 `pagehide`/`pageshow` are not part of the filtered set in the current
 implementation. That matters because the ISOLATED script listens for `pageshow`
@@ -116,10 +129,11 @@ question of the page's own bfcache bookkeeping breaking.
 - **Non-JS signals remain.** A page can use `IntersectionObserver`,
   `requestVideoFrameCallback`, `captureStream` frame counts, or simply compare
   timestamps to infer that it was not being rendered. None of those are events.
-- **Already-attached listeners and `on*` properties.** The focus module handles
-  `document.onblur` / `document.onfocus` separately (see
-  [02-visibility-and-focus.md](02-visibility-and-focus.md)); this module covers
-  `addEventListener` registrations.
+- **Already-attached listeners and `on*` properties.** This module also patches
+  `document.onvisibilitychange`; the focus module handles `window.onblur` /
+  `window.onfocus` separately (see
+  [02-visibility-and-focus.md](02-visibility-and-focus.md)). A listener attached
+  before `document_start` is outside all of these.
 - **`focusin`/`focusout` remain available.** A page that uses them to detect
   focus change still can, which is a deliberate tolerance rather than an
   oversight.

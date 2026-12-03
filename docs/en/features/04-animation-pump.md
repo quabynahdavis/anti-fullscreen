@@ -8,62 +8,60 @@ it cannot make the browser render, composite, or schedule like a foreground tab.
 ## What it does
 
 `requestAnimationFrame` normally fires only when the page is being composited,
-which stops in a background tab. The module replaces it with a pump that is
-driven by `MessageChannel` messages, so callbacks are scheduled by the event loop
-rather than by the compositor:
+which stops in a background tab. The module replaces it with a pump driven by
+`MessageChannel` messages, so callbacks are scheduled by the event loop rather
+than by the compositor:
 
 ```ts
-// Shape of the mechanism, not the literal source.
-const channel = new MessageChannel();
-channel.port1.onmessage = () => {
+// Inside the pump: one MessageChannel tick drains the queued callbacks,
+// then schedules the next tick roughly a frame later.
+private onTick(): void {
+  const batch = [...this.queue.entries()];
+  this.queue.clear();
   const now = performance.now();
-  for (const cb of pending) cb(now);
-  pending.clear();
-  if (pending.size) channel.port2.postMessage(0);
-};
-
-globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
-  if (!enabled()) return originalRaf.call(globalThis, cb);
-  const id = nextId++;
-  pending.set(id, cb);
-  if (!scheduled) {
-    scheduled = true;
-    channel.port2.postMessage(0);
-  }
-  return id;
-};
+  for (const [, callback] of batch) callback(now);
+  // Pace MessageChannel ticks to roughly a frame.
+  if (this.queue.size > 0) this.timeout = setTimeout(() => this.schedule(), 16);
+}
 ```
 
-The patch is installed on `Window.prototype` (and reached through the global
-`requestAnimationFrame` / `webkitRequestAnimationFrame` entry points) so both the
-bare function call and a saved method reference are covered.
+The patch replaces the existing `window` own accessor in Chromium and the
+`Window.prototype` method where present — both are patched when both descriptors
+exist, so a call through the global and a saved method reference behave the
+same. There is no `webkitRequestAnimationFrame` alias: creating a prefixed entry
+point the browser does not define would be a fingerprint in itself.
 
 ## Why `MessageChannel`
 
 Browsers clamp `setTimeout` and `setInterval` aggressively in background tabs —
 to roughly one call per second, and under intensive throttling to far less. A
 message posted to a `MessagePort` is a task in the event loop rather than a
-timer, so it is not subject to the timer clamp. That makes it a better substrate
-for a pump than a recursive `setTimeout`.
+timer, so the wake-up itself does not wait on the timer clamp. That makes it a
+better substrate for a pump than a recursive `setTimeout`.
 
-It is not a bypass. Browsers have other protections for background tabs
-(rendering is still suspended, some scheduling and priority hints still apply),
-and the details differ per browser and version. The pump wins the timer clamp;
-it does not win back compositing.
+It is not a bypass. The pump still paces its batches with a 16 ms `setTimeout`,
+and that pacing timer is subject to background clamping like any other; if
+`MessageChannel` is unavailable the pump falls back to a `setTimeout`-driven
+loop. Browsers also suspend rendering and apply their own scheduling policy, and
+the details differ per browser and version. The pump avoids depending on
+`requestAnimationFrame`, which stops entirely in a background tab; it does not
+win back compositing or a guaranteed rate.
 
 ## Consequences for page code
 
 | Aspect | Behavior |
 | --- | --- |
-| Callback argument | A `performance.now()`-style timestamp from the pump, not a compositor frame timestamp. |
-| Cadence | As fast as the event loop drains, not tied to display refresh or vsync. |
+| Callback argument | A `performance.now()`-style timestamp taken when the batch runs, not a compositor frame timestamp. |
+| Cadence | Batches are paced with a 16 ms `setTimeout`, so roughly 60 ticks per second at best. In a background tab that timer can be clamped, so the rate is "as fast as the browser allows", never a guaranteed frame rate. |
+| Batching | Every callback queued before a tick runs in the same batch, with one shared timestamp. |
 | `cancelAnimationFrame` | Honored — the id returned by the patched `requestAnimationFrame` can be cancelled. |
-| Nesting | A callback that schedules another callback keeps the pump alive. |
+| Nested scheduling | A callback that schedules another callback keeps the pump alive on the next batch. |
+| Throwing callbacks | Re-thrown asynchronously so one failure does not starve the rest of the batch. |
 | Background visibility | Callbacks keep firing, which is the point — and is also observable. |
 
-Because the cadence is not vsync-bound, a loop that assumes ~16.7 ms steps will
-run at whatever rate the event loop gives it. Code that accumulates deltas from
-the timestamp argument behaves better than code that assumes a fixed step.
+Because the cadence is driven by a timer rather than vsync, a loop that assumes
+~16.7 ms steps will drift when the timer is clamped. Code that accumulates deltas
+from the timestamp argument behaves better than code that assumes a fixed step.
 
 ## Detectability
 
@@ -74,12 +72,12 @@ The pump is the feature most likely to be noticed, for three reasons:
   `requestAnimationFrame` fire?" sees agreement. But a page that separately
   measures frame cadence — for example, by timing the interval between callbacks
   — sees a pattern that does not match a real display refresh.
-- **Timing signature.** `MessageChannel`-driven callbacks produce tighter,
-  more uniform intervals than compositor-driven ones, and they do not align to
-  any display period.
-- **Scheduling cost.** A pump on a fast loop consumes CPU in a tab the browser
-  believes is idle. Over a long session this is visible as battery drain or
-  fan activity even when nothing is drawn.
+- **Timing signature.** Callback timing follows the pacing timer, not a display
+  period: intervals cluster near the pacing delay instead of aligning to a
+  refresh rate, and they keep coming while the tab is hidden.
+- **Scheduling cost.** A pump ticking toward 60 times a second consumes CPU in a
+  tab the browser believes is idle. Over a long session this is visible as
+  battery drain or fan activity even when nothing is drawn.
 
 This is why it is off by default and why the docs describe it as best-effort
 rather than as a background-rendering fix. If a page only needs timers to keep

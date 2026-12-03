@@ -12,12 +12,18 @@ small browser window look like a large desktop display.
 | `availWidth`, `availHeight` | `Screen.prototype` | yes |
 | `availLeft`, `availTop` | `Screen.prototype` (where present) | yes |
 | `colorDepth`, `pixelDepth` | `Screen.prototype` | yes |
-| `outerWidth`, `outerHeight` | `Window.prototype` | yes |
-| `screenX`, `screenY` | `Window.prototype` | yes |
-| `screenLeft`, `screenTop` | `Window.prototype` | yes |
+| `outerWidth`, `outerHeight` | `Window.prototype` where it exists, **and** the `window` own accessor in Chromium | yes |
+| `screenX`, `screenY` | same as `outerWidth` | yes |
+| `screenLeft`, `screenTop` | same as `outerWidth` | yes |
 | `innerWidth`, `innerHeight` | — | **no — left real** |
 | `devicePixelRatio` | — | **no — left real** |
 | `screen.orientation` | — | **no — left real** |
+
+The window metrics exist in two places: Chromium exposes many window attributes as
+own accessors on the `window` object, while Firefox defines them on
+`Window.prototype`. The module patches each location where a descriptor exists
+(with the same descriptor shape), so a read through either the global or the
+prototype is covered.
 
 Note that `screenLeft`/`screenTop` are aliases of `screenX`/`screenY` in
 browsers that expose both; they are patched to the same value so the aliases do
@@ -37,16 +43,27 @@ MAIN applies.
 | `4k` | 3840 × 2160 |
 | `custom` | `customScreen.width` × `customScreen.height` from settings |
 
-`current` is not "spoof to the current value"; it means "do not override", so the
-feature is effectively inert for `screen.*` while that profile is selected. The
-effective profile reaches MAIN through the handshake as a resolved value; see
-[../architecture/02-content-script-worlds.md](../architecture/02-content-script-worlds.md).
+For a fixed or custom profile, the remaining `Screen.prototype` values are
+derived from the same pair rather than from the real display:
 
-How `availWidth`/`availHeight` derive from a profile (whether they equal
-`width`/`height` or subtract window-manager space) and what `colorDepth` /
-`pixelDepth` are set to are decided by the screen module. Confirm there before
-depending on the exact numbers; a page comparing `availHeight` against `height`
-for a taskbar-sized difference is a realistic check.
+| Field | Value |
+| --- | --- |
+| `availWidth` / `availHeight` | Equal to the profile `width` / `height` — no taskbar or dock space is subtracted. |
+| `availLeft` / `availTop` | `0` |
+| `colorDepth` / `pixelDepth` | `24` |
+
+For `current`, every `Screen.prototype` getter delegates to the real screen, so
+the display values are the browser's own.
+
+`current` is not "spoof to the current value"; for `Screen.prototype` it means
+"do not override". It is **not** inert overall, though: the window metrics are
+still spoofed. `outerWidth`/`outerHeight` report the real screen's width/height,
+and `screenX`/`screenY`/`screenLeft`/`screenTop` report `0`. In a windowed
+session that is already a claim — a window that is not at the top-left of a
+full-size display still reports `0, 0`.
+
+The effective profile reaches MAIN through the handshake as a resolved value; see
+[../architecture/02-content-script-worlds.md](../architecture/02-content-script-worlds.md).
 
 ## Why `innerWidth` and `devicePixelRatio` stay real
 
@@ -89,10 +106,13 @@ therefore still report the real orientation.
 ```ts
 screen.width;          // e.g. 1920 with the 1080p profile
 screen.height;         // 1080
-screen.availWidth;     // profile-dependent, see the module
-screen.colorDepth;     // module-defined
-window.outerWidth;     // spoofed
-window.screenX;        // spoofed
+screen.availWidth;     // equals the profile width (1920) — not the real display
+screen.availHeight;    // equals the profile height
+screen.availLeft;      // 0
+screen.colorDepth;     // 24
+screen.pixelDepth;     // 24
+window.outerWidth;     // spoofed — with `current`, the real screen width
+window.screenX;        // 0 while active
 window.innerWidth;     // real — deliberately
 window.devicePixelRatio; // real — deliberately
 screen.orientation.type; // real — deliberately
@@ -109,9 +129,8 @@ next read, with no page reload.
   that reads `screen.availLeft`/`availTop`, multi-monitor offsets, or
   `window.screenX` relative to a negative coordinate is reading values the module
   sets from a single profile, not from a real multi-display layout.
-- **`screen.isExtended` and multi-screen APIs** are not covered by this
-  documentation; if the module does not patch them, they report the real
-  configuration.
+- **`screen.isExtended` and multi-screen APIs** are not patched; they report the
+  real configuration.
 - **No effect on layout or rendering.** Changing `screen.*` does not resize the
   window or the viewport. See [01-fullscreen.md](01-fullscreen.md) for the
   related, also-unspoofed `:fullscreen` CSS state.

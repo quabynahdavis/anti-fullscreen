@@ -7,25 +7,28 @@ waiting for a user gesture and browser chrome change.
 ## Patched surface
 
 Everything below is defined on the shared prototype, not on the instance, and is
-only overridden while the feature is active. Vendor spellings are included so
-older libraries that probe the prefixed names get a consistent answer.
+only overridden while the feature is active.
+
+**A descriptor is patched only if the engine already defines it.** Creating a
+`moz*` or `ms*` alias in a browser that never had one is itself a fingerprint, so
+the vendor rows below are conditional rather than universal.
 
 | Property / method | Defined on | Reported when active |
 | --- | --- | --- |
-| `fullscreenElement` | `Document.prototype` | A non-null element — the element tracked by the module, defaulting to `document.documentElement`. |
+| `fullscreenElement` | `Document.prototype` | The element tracked from the last `requestFullscreen` call while it is still connected, otherwise `this.documentElement`. |
 | `fullscreenEnabled` | `Document.prototype` | `true` |
-| `webkitFullscreenElement`, `mozFullscreenElement`, `msFullscreenElement` | `Document.prototype` | Same element as `fullscreenElement` |
-| `webkitFullscreenEnabled`, `mozFullscreenEnabled`, `msFullscreenEnabled` | `Document.prototype` | `true` |
-| `fullscreen` (legacy boolean) | `Document.prototype` | `true` |
-| `requestFullscreen()` | `Element.prototype` | Resolves immediately; records the element; dispatches `fullscreenchange` |
-| `webkitRequestFullscreen()`, `mozRequestFullScreen()`, `msRequestFullscreen()` | `Element.prototype` | Same behavior, where the name exists |
-| `exitFullscreen()` | `Document.prototype` | Resolves; clears the tracked element |
-| `webkitExitFullscreen()`, `mozCancelFullScreen()`, `msExitFullscreen()` | `Document.prototype` | Same behavior, where the name exists |
+| `webkitFullscreenElement`, `mozFullScreenElement`, `msFullscreenElement` | `Document.prototype`, where defined | Same element as `fullscreenElement` |
+| `webkitFullscreenEnabled`, `mozFullScreenEnabled`, `msFullscreenEnabled` | `Document.prototype`, where defined | `true` |
+| `fullscreen` (legacy boolean) | `Document.prototype`, **only where the engine defines the descriptor** | `true` |
+| `requestFullscreen()` | `Element.prototype` | Resolves immediately; records the element; dispatches the change events synchronously |
+| `webkitRequestFullscreen()`, `mozRequestFullScreen()`, `msRequestFullscreen()` | `Element.prototype`, where defined | Same behavior |
+| `exitFullscreen()` | `Document.prototype` | Resolves; clears the tracked element; dispatches the change events synchronously |
+| `webkitExitFullscreen()`, `mozCancelFullScreen()`, `msExitFullscreen()` | `Document.prototype`, where defined | Same behavior |
 
-The vendor name set includes historical capitalization (for example
-`mozFullScreenElement` / `mozRequestFullScreen` / `mozCancelFullScreen`). The
-authoritative list is the descriptor table in the fullscreen module; this table
-groups the families rather than enumerating every casing.
+The capitalization is not cosmetic: the historical Firefox spellings are
+`mozFullScreenElement`, `mozFullScreenEnabled`, `mozRequestFullScreen`, and
+`mozCancelFullScreen`, and the module uses exactly those. The authoritative list
+is the descriptor table at the top of the fullscreen module.
 
 The `fullscreenEnabled` property is what a page uses to decide whether to
 attempt fullscreen at all, while `fullscreenElement` is what it uses to decide
@@ -34,40 +37,50 @@ check one before the other take a fallback path.
 
 ## What `requestFullscreen()` does
 
-The patched method does three things and returns:
+The patched method records the element, emits the change events, and returns a
+resolved promise — in that order, with no deferral:
 
 ```ts
 // Shape of the behavior, not the literal source.
 Element.prototype.requestFullscreen = function requestFullscreen(this: Element) {
-  if (!enabled()) return originalRequestFullscreen.call(this);
-  state.element = this;            // becomes the reported fullscreenElement
-  queueMicrotask(() => {
-    document.dispatchEvent(new Event('fullscreenchange'));
-  });
+  if (!isActive()) return originalRequestFullscreen.call(this);
+  ctx.requestedFullscreenElement = this;
+  emitFullscreenEvents();          // synchronous
   return Promise.resolve();
 };
 ```
 
 1. Records the element so subsequent `fullscreenElement` reads return it.
-2. Returns an already-resolved promise, so `await element.requestFullscreen()`
+2. Dispatches `fullscreenchange` (and the vendor-prefixed change events)
+   **synchronously**, before the method returns.
+3. Returns an already-resolved promise, so `await element.requestFullscreen()`
    continues instead of rejecting with a permission error.
-3. Dispatches a synthetic `fullscreenchange` on `document`, so handlers that
-   wait for the state change run.
 
-There is no user-gesture requirement in the patched path, and no browser chrome
-change. The page's own `fullscreenchange` handler therefore runs, but the
-element's `:fullscreen` CSS state does not apply (see the limits below).
+Because the dispatch is synchronous, a `fullscreenchange` listener runs before
+the caller's `await` continues. Code that awaits the promise and *then* reads
+state sees the event already delivered; code that expects the event on a later
+task will not. There is no user-gesture requirement in the patched path and no
+browser chrome change, but the element's `:fullscreen` CSS state does not apply
+(see the limits below).
 
-`exitFullscreen()` clears the module's tracked element and resolves. What the
-getters report immediately after an exit — the module's default element or
-`null` — is decided by the fullscreen module's state handling; check it there
-before writing code that depends on the post-exit value.
+`exitFullscreen()` does the same in reverse: it clears the tracked element,
+dispatches the change events synchronously, and resolves. The getter then falls
+back to the default element, so immediately after an exit `fullscreenElement`
+still reports `document.documentElement` — it does **not** become `null` while
+the feature is active.
 
 ## Event behavior
 
-The synthetic `fullscreenchange` is a plain `Event` dispatched on `document`.
-It is not a `FullscreenChangeEvent` (no such constructor exists), it carries no
-payload, and it bubbles like any other event dispatched on `document`.
+Each synthetic event is a plain `Event` dispatched on `document`, not a
+`FullscreenChangeEvent` (no such constructor exists). It carries no payload and
+bubbles like any other event dispatched on `document`.
+
+Both `requestFullscreen()` and `exitFullscreen()` dispatch the same set, one of
+each that the engine names:
+
+```text
+fullscreenchange, webkitfullscreenchange, mozfullscreenchange, MSFullscreenChange
+```
 
 `fullscreenerror` is not dispatched by the patched path: since nothing can fail,
 the error event is never reached. A page that treats "no error event within N
@@ -99,6 +112,8 @@ document.fullscreenElement;                  // an Element (document.documentEle
 await document.documentElement.requestFullscreen();
 document.fullscreenElement === document.documentElement; // true
 document.fullscreen;                          // true (legacy)
+await document.exitFullscreen();
+document.fullscreenElement === document.documentElement; // still true — falls back to the default
 ```
 
 That the promise resolved is the interesting assertion; the browser will not

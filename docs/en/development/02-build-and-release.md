@@ -51,7 +51,7 @@ documented here:
 | `manifest_version` | 3 | 3 |
 | Minimum version | `minimum_chrome_version: 111` | `strict_min_version: 128.0` |
 | Extension identity | browser-assigned / store-assigned | `browser_specific_settings.gecko.id: fullscreen-spoofer@local` |
-| Background declaration | MV3 service worker | As declared for the Firefox target in `scripts/manifest.mjs` |
+| Background declaration | `background.service_worker: "background.js"` | `background.scripts: ["background.js"]` |
 | Content script worlds | `world: "ISOLATED"` / `"MAIN"` | same key, supported from 128 |
 
 The version floors are not arbitrary. Both numbers are the first release in each
@@ -94,12 +94,15 @@ pnpm build
 pnpm zip
 ```
 
-`pnpm zip` archives the built extension; the archive name and output location are
-defined by the script in `package.json`. The archive is what you would upload to
-a store, so build it from a clean tree: run `pnpm build` first, and verify the
-archive contains `manifest.json` at its root rather than a wrapping directory.
-That wrapping-directory mistake is the most common packaging failure, because
-store loaders reject it and the error message rarely says so plainly.
+`pnpm zip` writes
+`release/fullscreen-spoofer-chrome-<version>.zip` and
+`release/fullscreen-spoofer-firefox-<version>.zip`, each archived from the
+contents of the corresponding `dist/<browser>` directory. It fails if
+`dist/<browser>/manifest.json` is missing, which is why `pnpm build` comes
+first. The archive is what you would upload to a store, so build it from a clean
+tree: verify it contains `manifest.json` at its root rather than a wrapping
+directory. That wrapping-directory mistake is the most common packaging failure,
+because store loaders reject it and the error message rarely says so plainly.
 
 ## Release checklist
 

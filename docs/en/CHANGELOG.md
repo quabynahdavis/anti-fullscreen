@@ -40,15 +40,16 @@ a TypeScript source tree that builds into `dist/chrome` and `dist/firefox`.
   checkboxes, a screen-profile select with custom dimensions, and a reset
   button.
 - Background worker that keeps an `OFF` badge while the extension is globally
-  disabled or blocked on the active origin, and binds `Alt+Shift+F` to open the
-  popup.
+  disabled or blocked on the active origin. The popup shortcut, `Alt+Shift+F`, is
+  the manifest's `_execute_action` command, which the browser handles directly.
 - Fullscreen spoofing across `document.fullscreenElement` / `fullscreenEnabled`,
   the webkit/moz/ms variants, the legacy `document.fullscreen` flag,
   `requestFullscreen` (plus vendor variants) and `exitFullscreen`.
 - Visibility and focus hardening: `hidden`, `visibilityState`, vendor variants,
   `hasFocus`, and suppression of window `blur` / `focus`.
 - Screen-metrics spoofing for `Screen.prototype` size/`avail*`/depth fields and
-  `Window.prototype` outer size and position, driven by the selected profile.
+  the `window`/`Window.prototype` outer metrics (outer size and position), driven
+  by the selected profile.
 - Optional `requestAnimationFrame` pump driven by `MessageChannel` (disabled by
   default).
 - Event filtering for `visibilitychange` (plus vendor variants) and

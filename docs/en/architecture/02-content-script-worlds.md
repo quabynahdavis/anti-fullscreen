@@ -54,10 +54,11 @@ declares two content scripts at `document_start`:
 
 The `world` key is the reason the manifests carry version floors: Chrome 111
 and Firefox 128 are the first releases in each line that accept a MAIN-world
-content script declaration. The exact emitted blocks — including match
-patterns, `all_frames`, and whether either script is declared differently per
-browser — are written by `scripts/manifest.mjs`; read that file rather than
-assuming the snippet above is byte-identical.
+content script declaration. The emitted `content_scripts` entries are exactly
+the two above — matching `<all_urls>`, with no `all_frames`, so only the top
+frame of a page is patched — plus `permissions: ["storage"]` and
+`host_permissions: ["<all_urls>"]` on the manifest itself. Those are written by
+`scripts/manifest.mjs`; change them there, not in a JSON file.
 
 ### Consequences of running in MAIN
 
@@ -75,44 +76,48 @@ assuming the snippet above is byte-identical.
 
 ## Message protocol
 
-The two worlds communicate only with `window.postMessage`, using a fixed
-channel tag so unrelated page messages are ignored.
+The two worlds communicate only with `window.postMessage`, using a namespaced
+channel tag so unrelated page messages are ignored. The constant is `CHANNEL` in
+`src/shared/messages.ts`.
 
 ### MAIN → ISOLATED: `ready`
 
 Sent once, when MAIN has installed its patches and can accept configuration.
 
 ```json
-{ "channel": "fs-spoofer", "type": "ready" }
+{ "channel": "fullscreen-spoofer:v2:9f4c1e7a", "type": "ready" }
 ```
 
 ### ISOLATED → MAIN: `config`
 
-Sent in reply to `ready`, and again whenever the effective configuration
-changes.
+Sent in reply to `ready`, again once the initial `getSettings()` resolves, and
+whenever the effective configuration changes. The payload is nested under a
+`config` key rather than flattened into the envelope:
 
 ```json
 {
-  "channel": "fs-spoofer",
+  "channel": "fullscreen-spoofer:v2:9f4c1e7a",
   "type": "config",
-  "active": true,
-  "features": {
-    "fullscreen": true,
-    "visibility": true,
-    "focus": true,
-    "screen": true,
-    "animation": false,
-    "events": true
-  },
-  "screen": { "profile": "1080p" }
+  "config": {
+    "active": true,
+    "features": {
+      "fullscreen": true,
+      "visibility": true,
+      "focus": true,
+      "screen": true,
+      "animation": false,
+      "events": true
+    },
+    "screen": { "profile": "1080p" }
+  }
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `active` | Effective state after the master switch and the per-origin rule (`false` means every feature behaves as disabled). |
-| `features` | Per-module flags. MAIN treats a missing or falsy key as off. |
-| `screen` | The resolved screen profile — the popup's `screenProfile` and `customScreen` are folded into the value MAIN needs. |
+| `config.active` | Effective state after the master switch and the per-origin rule (`false` means every feature behaves as disabled). |
+| `config.features` | Per-module flags. MAIN treats a missing or falsy key as off. |
+| `config.screen` | The resolved screen profile — the popup's `screenProfile` and `customScreen` are folded into the value MAIN needs. `config.screen.custom` (`{ width, height }`) is included whenever a custom size has been configured, whichever profile is selected. |
 
 The payload is a small plain object on purpose: it must survive structured
 clone by `postMessage`, so it contains no functions, class instances, or DOM
@@ -123,14 +128,15 @@ nodes.
 | Trigger | Why |
 | --- | --- |
 | Reply to `ready` | Initial delivery. A page that reloads gets a fresh MAIN, which asks again. |
+| `getSettings()` resolves | Unconditional initial post. A `ready` that arrived before ISOLATED was listening is recovered here, so the two sides do not have to win a race. |
 | `storage.onChanged` | The popup writes settings; the tab must adopt them without a reload. |
 | `pageshow` | A page restored from the back/forward cache keeps its MAIN realm, so its config may be stale; re-sending realigns it. |
 
-Only ISOLATED sends `config`; MAIN never acknowledges it. If MAIN's `ready`
-arrives before ISOLATED has registered its listener, the message is dropped, so
-the ISOLATED side must be listening before MAIN posts, or tolerate a later
-`ready`. Which of those the implementation relies on is visible in the two
-entry files — verify there before changing the order.
+Only ISOLATED sends `config`; MAIN never acknowledges it. ISOLATED accepts a
+`message` event only when `event.source === window` and
+`event.origin === location.origin`, so a cross-origin frame cannot request a
+config, and `parseBridgeMessage()` in `src/shared/messages.ts` rejects any
+envelope whose `channel` does not match before replying.
 
 ## Applying config without a reload
 
@@ -154,15 +160,16 @@ type LiveConfig = {
 };
 
 const config: LiveConfig = {
-  active: false,
+  active: true,
   features: {
-    fullscreen: false, visibility: false, focus: false,
-    screen: false, animation: false, events: false,
+    fullscreen: true, visibility: true, focus: true,
+    screen: true, animation: false, events: true,
   },
   screen: { profile: 'current' },
 };
 
-function onConfigMessage(next: LiveConfig): void {
+function onConfigMessage(message: { config: LiveConfig }): void {
+  const next = message.config;
   config.active = next.active;
   Object.assign(config.features, next.features);
   config.screen.profile = next.screen.profile;
@@ -184,12 +191,14 @@ Object.defineProperty(Document.prototype, 'hidden', {
 });
 ```
 
-Until the first `config` message is applied, `active` is false, so every getter
-delegates to the browser. This is the honest starting state — the extension
-cannot know the settings before it has read storage — and it means a page that
-reads a property in the first milliseconds after `document_start` may see the
-real value. The window is short but not zero, and it is a real observability
-gap, not just a theoretical one.
+MAIN starts from `DEFAULT_RUNTIME_CONFIG` in `src/shared/defaults.ts`, where
+`active` is `true` and the feature defaults are on except `animation`. Spoofing
+is therefore live from `document_start`, before any settings have been read. A
+site that is globally disabled or blocked is briefly spoofed until the first
+`config` message arrives and turns it off. That is the deliberate trade — a page
+reading a property before the handshake completes sees a spoofed value rather
+than a gap — but it means "blocked" is not instantaneous, and the interval is
+observable on a slow page load.
 
 `storage.onChanged` fires without a page reload, so a tab that is already open
 picks up a toggle on the next getter access. Nothing is cached across messages,
@@ -202,14 +211,16 @@ what the delegate branch returns.
 no way for MAIN to authenticate the sender. Two practical consequences:
 
 - **The extension is detectable from the page.** A page script can listen for
-  the `fs-spoofer` channel, or observe that its own `Document.prototype`
-  descriptors changed, and conclude that some patching extension is installed.
-  This is inherent to content-script-based patching and is listed again in
+  the bridge channel `fullscreen-spoofer:v2:9f4c1e7a`, or observe that its own
+  `Document.prototype` descriptors changed, and conclude that some patching
+  extension is installed. This is inherent to content-script-based patching and
+  is listed again in
   [../operations/01-privacy-and-limitations.md](../operations/01-privacy-and-limitations.md).
-- **A page can forge a `config` message.** MAIN will accept a matching
-  `{channel, type:'config'}` object from any script on the page and adopt it. A
-  page that does this can make the spoofing turn itself off, or point it at a
-  different screen profile.
+- **A page can forge a `config` message.** MAIN does not authenticate the sender:
+  any script on the page can post
+  `{channel:'fullscreen-spoofer:v2:9f4c1e7a', type:'config', config:{...}}` and
+  have it adopted. A page that does this can make the spoofing turn itself off,
+  or point it at a different screen profile.
 
 The second point is intentional rather than accidental: spoofing a page's own
 view is not a privilege boundary, and a page that is determined to defeat the
@@ -230,9 +241,9 @@ the channel name alone is not a suitable secret.
   [../development/03-testing.md](../development/03-testing.md) for the concrete
   procedure.
 
-To confirm a message was delivered, log inside the MAIN listener for the
-`fs-spoofer` channel; the log appears in the page console. Do not rely on
-breakpoints across worlds — they are separate debuggers.
+To confirm a message was delivered, log inside the MAIN listener for the bridge
+channel (`CHANNEL` in `src/shared/messages.ts`); the log appears in the page
+console. Do not rely on breakpoints across worlds — they are separate debuggers.
 
 ## Where to read the code
 
@@ -240,4 +251,5 @@ breakpoints across worlds — they are separate debuggers.
 | --- | --- |
 | Patch installation, live config, message listener | `content/main.js` |
 | Storage reads, rule resolution, re-send triggers | `content/isolated.js` |
+| Channel constant, envelope validation, config normalisation | `src/shared/messages.ts`, `src/shared/defaults.ts` |
 | World and match declarations per browser | `scripts/manifest.mjs` |

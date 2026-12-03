@@ -9,9 +9,8 @@
 | Chrome ≥ 111 and/or Firefox ≥ 128 | The manifest floors; older browsers refuse to install the extension. |
 | Python 3 (optional) | Serves `demo/index.html` over HTTP for manual checks. |
 
-The scripts covered by this documentation set are `build`, `build:chrome`,
-`build:firefox`, `typecheck`, and `zip`. If `package.json` defines others, they
-are outside the scope of these documents.
+The scripts covered by this documentation set are `dev`, `build`,
+`build:chrome`, `build:firefox`, `typecheck`, and `zip`.
 
 ## Install and build
 
@@ -26,7 +25,11 @@ A single-browser build is faster while iterating:
 ```bash
 pnpm build:chrome
 pnpm build:firefox
+pnpm dev            # Chrome build in watch mode
 ```
+
+`pnpm dev` rebuilds `dist/chrome` on change; it does not reload the extension or
+the tab, so the manual reload steps below still apply.
 
 Static checking is separate from the build:
 
@@ -90,8 +93,8 @@ procedure is in [03-testing.md](03-testing.md).
 
 ## Repository layout
 
-Only the paths this documentation depends on are listed; the parallel
-implementation may add internal modules inside the source directories.
+Only the paths this documentation depends on are listed; `src/` holds the
+TypeScript sources they are built from.
 
 | Path | Contents |
 | --- | --- |
@@ -115,7 +118,7 @@ After a clean build and load:
 1. The popup opens from the toolbar icon and from `Alt+Shift+F`.
 2. The master toggle is on, and all feature checkboxes except `animation` are
    checked.
-3. The status pill shows **allow** on an `http:` page and the badge is empty.
+3. The status pill shows **Active** on an `http:` page and the badge is empty.
 4. In the page console, `document.hidden` is `false` and
    `document.fullscreenElement` is an element.
 5. Turning off the master switch sets the badge to `OFF` and makes the same

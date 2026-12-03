@@ -77,7 +77,7 @@ state is now true".
 | Real background throttling | The browser still throttles timers, rendering, and compositing. The animation pump is best-effort and does not restore frames. See [../features/04-animation-pump.md](../features/04-animation-pump.md). |
 | Page CSP and browser policy | Injection can be blocked by policy, enterprise extension allow-lists, or a hostile environment. When injection does not happen, nothing here can force it. |
 | Restricted schemes | `file://`, `about:`, `chrome://`, and extension pages get no content script by default and cannot be configured in the popup. |
-| Extension detectability | The `fs-spoofer` message channel and the patched prototypes are observable. See [../architecture/02-content-script-worlds.md](../architecture/02-content-script-worlds.md). |
+| Extension detectability | The bridge `postMessage` channel (`fullscreen-spoofer:v2:9f4c1e7a`) and the patched prototypes are observable. See [../architecture/02-content-script-worlds.md](../architecture/02-content-script-worlds.md). |
 | Definition vs identity | Descriptors and `toString` are disguised; getter identity, stacks, and cross-realm comparisons are not. See [../features/06-stealth-hardening.md](../features/06-stealth-hardening.md). |
 | Timing side channels | `performance.now()`, event timing, and rendering cadence continue to reflect the real state wherever the extension does not patch them. |
 | Non-JS signals | CSS, screenshots, occlusion, `IntersectionObserver`, and network scheduling are outside the extension's reach. |

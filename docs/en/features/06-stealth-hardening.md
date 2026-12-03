@@ -117,11 +117,11 @@ of the masking.
 | `fn.toString()` is `[native code]` | No tell — masked. |
 | `Object.getOwnPropertyDescriptor(Document.prototype, 'x').get === originalGetter` | **Tell** — the getter object is not identical to the browser's, and a page that captured the native getter before `document_start` can compare identities. |
 | `fn.toString === Function.prototype.toString` identity, or `toString.name`/`length` | Not masked for every function; a page can compare `toString` function identities across realms. |
-| Cross-realm comparison | **Tell** — an `about:blank` iframe or a `MessageChannel`-based worker has its own prototypes; the patched main-frame values will not match. Whether sub-frames are patched depends on the manifest's frame settings in `scripts/manifest.mjs`. |
+| Cross-realm comparison | **Tell** — an `about:blank` iframe or a `MessageChannel`-based worker has its own prototypes; the patched top-frame values will not match. The manifest declares no `all_frames`, so sub-frames are not patched at all. |
 | `Error().stack` inside a patched getter | **Tell** — the stack frame is not a native frame. |
 | Behavior of `:fullscreen`, layout, rendering | **Tell** — see [01-fullscreen.md](01-fullscreen.md). |
 | `requestAnimationFrame` cadence, timing | **Tell** — see [04-animation-pump.md](04-animation-pump.md). |
-| The `fs-spoofer` `postMessage` channel | **Tell** — see [../architecture/02-content-script-worlds.md](../architecture/02-content-script-worlds.md). |
+| The bridge `postMessage` channel (`fullscreen-spoofer:v2:9f4c1e7a`) | **Tell** — see [../architecture/02-content-script-worlds.md](../architecture/02-content-script-worlds.md). |
 
 The pattern in that table is that *definition-level* checks are handled and
 *identity-level* and *rendering-level* checks are not. Masking identity would

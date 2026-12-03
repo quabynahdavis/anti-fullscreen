@@ -11,11 +11,16 @@ process so a reviewer can reproduce it.
 pnpm typecheck
 ```
 
-`tsc --noEmit` is the only automated gate. It catches type errors in the shared
+`tsc --noEmit` is the only behavioral gate. It catches type errors in the shared
 code, the popup, and the background, but it cannot catch prototype-patching
 mistakes, wrong descriptor flags, cross-world message shape errors, or anything
-that only fails in a real browser. `pnpm build` proves the bundles compile, not
-that they behave.
+that only fails in a real browser. `pnpm build` goes a little further — it fails
+if the manifest or popup references a file the build did not emit — but it proves
+the bundles compile, not that they behave.
+
+During 2.0.0 development an ad-hoc headless Chrome CDP run and a Firefox
+`web-ext run` smoke test were used, but no harness is committed, so they are not
+reproducible from this repository.
 
 If you add behavior, add it to the manual matrix below. Do not treat a green
 typecheck as coverage.
@@ -70,8 +75,8 @@ screen.orientation.type;     // real
 // Stealth
 Object.getOwnPropertyDescriptor(document, 'fullscreenElement'); // undefined
 Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenElement');
-Document.prototype.requestFullscreen.toString();                // [native code]
-Function.prototype.toString.toString();                         // [native code]
+Element.prototype.requestFullscreen.toString();                 // "[native code]"
+Function.prototype.toString.toString();                         // "[native code]"
 ```
 
 Event suppression needs an interaction, not just a read:
@@ -93,17 +98,17 @@ the master switch.
 
 | # | Check | Expected |
 | --- | --- | --- |
-| 1 | Fresh install, `http:` page | Popup opens; master on; `animation` off, others on; status pill `allow`; badge empty. |
+| 1 | Fresh install, `http:` page | Popup opens; master on; `animation` off, others on; status pill `Active`; badge empty. |
 | 2 | Master off | Badge `OFF`; page reads return real values; no errors in console. |
 | 3 | Master on again (no reload) | Spoofed values return on the next read. |
 | 4 | Per-site block on the active origin | Badge `OFF`; master still on; blocking wins. |
 | 5 | Per-site allow after block | Badge clears; spoofing resumes without reload. |
 | 6 | Non-`http(s)` tab (`chrome://`, `about:`) | Site controls unavailable; no injection errors. |
 | 7 | Toggle each feature | Only that feature's values change; others unaffected. |
-| 8 | All features off, master on | Every probe returns the browser's real value; no descriptor tell. |
-| 9 | `requestFullscreen()` | Resolves; `fullscreenchange` observed; no browser chrome change. |
-| 10 | `exitFullscreen()` | Resolves; post-exit getter value matches the module's documented default. |
-| 11 | Background the tab, wait, foreground | No `visibilitychange`/`blur` delivered with events on; with events off, they are. |
+| 8 | All features off, master on | Values match native, but the patched descriptors are still installed and delegate — see the stealth note below. |
+| 9 | `requestFullscreen()` | Resolves; `fullscreenchange` fires synchronously; no browser chrome change. |
+| 10 | `exitFullscreen()` | Resolves; `fullscreenElement` still reports `document.documentElement`, not `null`. |
+| 11 | Background the tab, wait, foreground | No `visibilitychange`/`blur` delivered with events on. With events off, `visibilitychange` is delivered but window `blur` still is not if Focus is on. |
 | 12 | Animation pump on | `requestAnimationFrame` loop keeps counting while backgrounded; CPU rises. |
 | 13 | Animation pump off (default) | Loop stops while backgrounded. |
 | 14 | Screen profile `1080p` → `4k` | `screen.width/height` change on next read, no reload; `innerWidth` unchanged. |
@@ -118,6 +123,13 @@ Rows 17–20 exercise the parts most likely to regress silently: the shortcut is
 declared in the manifest, and the `pageshow`/`storage.onChanged` re-sends are the
 only thing keeping a bfcache-restored page honest.
 
+The row 8 nuance is worth repeating: turning every feature off restores native
+*values*, but the descriptors themselves stay patched and delegate. A page that
+looks for an own-property on `document`, or for a descriptor on the prototype,
+sees nothing unusual; only a page comparing getter identity notices. That is the
+intended trade-off of the delegation design, described in
+[../features/06-stealth-hardening.md](../features/06-stealth-hardening.md).
+
 ## Handshake-specific tests
 
 The config handshake is the least conventional part of the design, so test it
@@ -127,15 +139,29 @@ directly rather than inferring it from feature values.
    page startup is slow. Values should still be spoofed, because the content
    script at `document_start` does not wait for the page.
 2. **Pre-config window.** Reload repeatedly and read `document.hidden` as early
-   as possible. Before the first `config` message, delegation means the real
-   value can be observed. Seeing `true` occasionally is expected, not a bug; a
-   page that *always* sees `true` means the handshake never completes.
+   as possible. MAIN starts from `DEFAULT_RUNTIME_CONFIG`, where `active` is
+   `true`, so early reads are already spoofed even before settings load. On a
+   blocked or globally disabled site that means the *spoofed* value appears
+   briefly, before the first `config` arrives and turns it off — the documented
+   trade, not a leak. Judge the steady state, not the first microtask.
 3. **Re-send on change.** With a page open, toggle a feature in the popup and
    re-read without reloading. A change that requires a reload is a broken
    `storage.onChanged` path.
-4. **Forged config.** Post `{channel:'fs-spoofer', type:'config', active:false,
-   features:{}}` from the page console; spoofing should stop for that page. This
-   confirms the documented tamper behavior rather than a security guarantee.
+4. **Forged config.** Post the real envelope from the page console, with the
+   payload nested under `config`:
+
+   ```js
+   window.postMessage({
+     channel: 'fullscreen-spoofer:v2:9f4c1e7a',
+     type: 'config',
+     config: { active: false, features: {}, screen: { profile: 'current' } },
+   }, '*');
+   ```
+
+   Spoofing should stop for that page. This confirms the documented tamper
+   behavior rather than a security guarantee: a flat object
+   (`{active:false}` at the top level) is rejected by `parseBridgeMessage()` and
+   must leave the page unchanged.
 
 ## Firefox differences to watch
 

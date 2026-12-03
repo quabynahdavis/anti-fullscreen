@@ -48,8 +48,8 @@ for the pipeline itself.
               │ storage.local (settings)          │ tabs / action APIs
 ┌─────────────┴─────────────┐         ┌───────────┴──────────────┐
 │ popup                     │         │ background               │
-│  toggle, site rule,       │         │  OFF badge, Alt+Shift+F  │
-│  features, screen profile │         │  shortcut                │
+│  toggle, site rule,       │         │  maintains the OFF badge │
+│  features, screen profile │         │  (per tab)               │
 └───────────────────────────┘         └──────────────────────────┘
 ```
 
@@ -58,8 +58,13 @@ for the pipeline itself.
 | MAIN content script | Patch page-visible APIs, apply features, emit synthetic events. | `content/main.js` |
 | ISOLATED content script | Read settings, resolve the site rule, deliver and refresh config. | `content/isolated.js` |
 | Popup | Edit settings: master toggle, site rule, feature flags, screen profile, reset. | popup sources compiled by Vite |
-| Background | Keep the `OFF` badge accurate; open the popup on `Alt+Shift+F`. | background sources bundled by esbuild |
+| Background | Keep the `OFF` badge accurate for the active tab (global switch and per-origin rule). | background sources bundled by esbuild |
 | Build scripts | Emit content scripts, background, popup, icons, and manifests. | `scripts/build.mjs`, `scripts/manifest.mjs` |
+
+The `Alt+Shift+F` shortcut is not handled by the background script. It is the
+manifest's `_execute_action` command (`commands` in `scripts/manifest.mjs`), so
+the browser opens the popup directly; the background only reacts to tab and
+storage changes when updating the badge.
 
 Both content scripts are declared at `document_start`, which is deliberate: the
 patches must exist before page scripts capture references to the native
@@ -113,9 +118,9 @@ shape:
 | `screenProfile` | string | `current`, `1080p`, `1440p`, `4k`, or `custom`. |
 | `customScreen` | object, optional | Dimensions used when `screenProfile` is `custom`. |
 
-`customScreen` is only present after a custom profile has been configured; its
-exact field names are defined by the settings/popup code, so treat the names
-above as descriptive rather than as a stable contract.
+`customScreen` is `{ "width": number, "height": number }`, present once a custom
+size has been saved in the popup. The settings layer clamps each edge to
+320–16384 and drops the object if either value is not a finite number in range.
 
 ### Defaults and precedence
 
@@ -131,8 +136,14 @@ above as descriptive rather than as a stable contract.
 Effective state for a page is therefore:
 
 ```text
-active = enabled AND siteRule(origin) != "block" AND origin is http(s)
+active = enabled AND siteRule(origin) != "block"
 ```
+
+The scheme is not part of that computation (`isActiveFor()` in
+`src/shared/defaults.ts` looks only at the master switch and the origin's rule).
+Non-`http(s)` pages are excluded in practice because the content scripts match
+`<all_urls>` but browsers do not inject into most privileged schemes, and the
+popup refuses to write a rule for them.
 
 The popup only lets you edit a rule for the active tab's origin, and only when
 that origin is `http:` or `https:`. On other origins the site section is
@@ -141,14 +152,23 @@ unavailable rather than silently writing a meaningless rule.
 ## Config flow, end to end
 
 1. At `document_start`, MAIN installs its patches and posts
-   `{channel:'fs-spoofer', type:'ready'}`.
+   `{channel:'fullscreen-spoofer:v2:9f4c1e7a', type:'ready'}`.
 2. ISOLATED reads `storage.local`, resolves `active` for `location.origin`, and
-   replies `{channel:'fs-spoofer', type:'config', active, features, screen}`.
-3. MAIN copies those values into its live config object. Getters read that
+   replies with
+   `{channel:'fullscreen-spoofer:v2:9f4c1e7a', type:'config', config:{active, features, screen}}`.
+   It also posts that message unconditionally when the initial `getSettings()`
+   resolves, so a missed `ready` heals itself.
+3. MAIN copies `message.config` into its live config object. Getters read that
    object on every access, so the next read reflects the new values.
 4. When settings change, `storage.onChanged` fires in ISOLATED, which re-sends
    the config message. `pageshow` triggers the same re-send so a page restored
    from the back/forward cache does not keep stale state.
+
+MAIN begins from `DEFAULT_RUNTIME_CONFIG`, whose `active` is `true`. Patching is
+therefore live before any settings are read, and the first `config` message is
+what turns spoofing *off* for a blocked or globally disabled site — briefly, but
+not instantly. See
+[02-content-script-worlds.md](02-content-script-worlds.md#applying-config-without-a-reload).
 
 The message shape and the ordering caveats are specified in
 [02-content-script-worlds.md](02-content-script-worlds.md).
@@ -176,7 +196,9 @@ describes how the patched definitions are made to look native.
 | --- | --- | --- |
 | Manifest floor | `minimum_chrome_version: 111` | `strict_min_version: 128.0` |
 | Extension id | assigned by the browser / store | fixed gecko id `fullscreen-spoofer@local` |
-| Background context | service worker (MV3) | runs as the manifest declares for the target; verified by `scripts/manifest.mjs` |
+| Background declaration | `background.service_worker: "background.js"` | `background.scripts: ["background.js"]` |
+| Shortcut | `commands._execute_action` with `Alt+Shift+F`, handled by the browser | same manifest command |
+| Permissions | `storage`, host access to `<all_urls>` | same, plus `data_collection_permissions.required: ["none"]` |
 | DevTools world switching | console context selector can show the ISOLATED world | no world selector; see [../development/03-testing.md](../development/03-testing.md) |
 | MV2 prototype | not loadable in current Chrome | may still load where MV2 is accepted |
 

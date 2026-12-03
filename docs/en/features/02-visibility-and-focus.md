@@ -49,8 +49,14 @@ delegation pattern.
 | `document.hasFocus()` | Returns `true`. |
 | `window` `blur` event | Suppressed (not delivered to listeners registered after the patch). |
 | `window` `focus` event | Suppressed. |
-| `document.onblur` / `window.onblur` | Assignment is stored, but the handler is not invoked by a real blur. |
-| `document.onfocus` / `window.onfocus` | Same: stored, never fired by a real focus change. |
+| `window.onblur` | Assignment is stored, but the handler is not invoked by a real blur. |
+| `window.onfocus` | Same: stored, never fired by a real focus change. |
+
+Only the **window** handler attributes are patched, on the `window` own accessor
+in Chromium and on `Window.prototype` in Firefox — Chromium exposes these as own
+accessors, Firefox on the prototype, so both locations are needed.
+`document.onblur` / `document.onfocus` are not touched; a page using them would
+see nothing anyway, because blur and focus do not target the document.
 
 `hasFocus` is defined on `Document.prototype`, so it covers `document.hasFocus()`
 and any saved reference to the method. It does not affect `document.activeElement`
@@ -60,11 +66,12 @@ returns `true` is an inconsistency a page could notice.
 
 The `onblur` / `onfocus` behavior is worth spelling out because it is unusual:
 assigning a handler normally installs a listener that the browser invokes. Here
-the setter stores the function (so reading `document.onblur` returns it, and
-`removeEventListener`-style cleanup code does not error on a null) but the
-dispatch path for a real blur does not call it. Code that relies on
-`onblur` firing — a "pause on tab switch" handler, for instance — silently never
-runs.
+the setter stores the function and installs `null` on the real attribute, so
+reading `window.onblur` returns the stored handler while a real blur does not
+call it. Cleanup is `window.onblur = null`; `removeEventListener` is not the API
+for an `on*` attribute and would be a no-op here as it is natively. Code that
+relies on `onblur` firing — a "pause on tab switch" handler, for instance —
+silently never runs.
 
 ## Interaction with the events module
 
@@ -73,14 +80,15 @@ The focus module and the events module overlap, and they are independent flags:
 | Listener style | Focus module | Events module |
 | --- | --- | --- |
 | `window.addEventListener('blur', fn)` | suppressed | suppressed |
-| `window.onblur = fn` | stored, not called | not affected by the module (the setter is the focus module's) |
+| `window.addEventListener('focus', fn)` | suppressed | suppressed |
+| `window.onblur = fn` | stored, not called | also suppressed — the handler-attribute predicate is `focus \|\| events` |
 | `document.addEventListener('focusin', fn)` | delivered | delivered — deliberately not filtered |
 | `element.addEventListener('blur', fn, true)` | delivered (capture on a lower target) | delivered — filtering targets window listeners |
 
-In other words: turning the focus module off restores `hasFocus` and the
-`onblur`/`onfocus` setters, but window-level `blur`/`focus` listeners remain
-filtered if the events module is still on. Both must be off for the window
-events to be delivered.
+In other words: turning the focus module off restores `hasFocus` but **not** the
+`onblur`/`onfocus` handlers, because the events flag alone is enough to keep them
+inert. Window-level `blur`/`focus` listeners are likewise suppressed by either
+flag. Both must be off for the window events and handlers to behave natively.
 
 ## Verifying it
 

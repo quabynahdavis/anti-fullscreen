@@ -18,15 +18,15 @@ before relying on any behavior described here.
 
 ## Documentation status
 
-These documents describe the **2.0.0 cross-browser MV3 rewrite**. The 2.0.0
-source tree is being landed in parallel with this documentation set, so:
+These documents describe the **2.0.0 cross-browser MV3 rewrite**, whose source
+tree is now in the repository:
 
-- Behavior is described from the implementation specification and the module
-  responsibilities it assigns. Where a document and the source disagree, the
-  source wins — each document names the file that decides the detail.
+- Behavior is described from the final implementation. Where a document and the
+  source disagree, the source wins — each document names the file that decides
+  the detail.
 - Commands, paths, and settings keys listed here are the ones the build and
-  settings layer are specified to expose. If a command is missing, check
-  `package.json` rather than assuming the doc is newer.
+  settings layer expose. If a command is missing, check `package.json` rather
+  than assuming the doc is newer.
 
 The pre-rewrite Manifest V2 prototype (v1.0.0) is kept in `legacy/` for
 reference only and is not part of either build.
