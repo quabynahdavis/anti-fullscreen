@@ -37,6 +37,14 @@ const FULLSCREEN_EVENTS = [
   'MSFullscreenChange',
 ] as const;
 
+/**
+ * Three-way fullscreen state, tracked per page:
+ * - default  -> report documentElement ("always fullscreen" illusion)
+ * - requested -> report the tracked element
+ * - exited   -> report null so site exit handlers clear their UI
+ */
+let fullscreenExited = false;
+
 function isActive(ctx: SpoofContext): boolean {
   return ctx.config.active && ctx.config.features.fullscreen;
 }
@@ -70,6 +78,7 @@ function installElementGetters(ctx: SpoofContext): void {
       }
       const requested = ctx.requestedFullscreenElement;
       if (requested !== null && requested.isConnected) return requested;
+      if (fullscreenExited) return null;
       return this.documentElement;
     });
   }
@@ -109,6 +118,7 @@ function installRequestMethods(ctx: SpoofContext): void {
         return original.call(this, options) as Promise<void>;
       }
       ctx.requestedFullscreenElement = this;
+      fullscreenExited = false;
       emitFullscreenEvents();
       return Promise.resolve();
     });
@@ -125,6 +135,7 @@ function installExitMethods(ctx: SpoofContext): void {
         return original.call(this) as Promise<void>;
       }
       ctx.requestedFullscreenElement = null;
+      fullscreenExited = true;
       emitFullscreenEvents();
       return Promise.resolve();
     });
