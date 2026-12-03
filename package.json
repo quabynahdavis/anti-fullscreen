@@ -1,0 +1,25 @@
+{
+  "name": "fullscreen-spoofer",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cross-browser extension that makes sites believe the page is fullscreen, focused and visible.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node scripts/build.mjs --browser chrome --watch",
+    "build": "node scripts/build.mjs --browser chrome && node scripts/build.mjs --browser firefox",
+    "build:chrome": "node scripts/build.mjs --browser chrome",
+    "build:firefox": "node scripts/build.mjs --browser firefox",
+    "typecheck": "tsc --noEmit",
+    "zip": "node scripts/zip.mjs"
+  },
+  "dependencies": {
+    "webextension-polyfill": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/webextension-polyfill": "^0.12.6",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
