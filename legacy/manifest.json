@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Fullscreen Spoofer",
+  "version": "1.0",
+  "description": "Makes sites think they're fullscreen and visible.",
+  "permissions": ["tabs", "<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["spoof.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
