@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fullscreen Spoofer — demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0f16;
+        --panel: #121924;
+        --border: #243044;
+        --text: #e8eef7;
+        --muted: #97a5ba;
+        --accent: #22d3ee;
+        --accent-ink: #06222a;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(900px 500px at 85% -10%, rgb(34 211 238 / 12%), transparent 60%),
+          var(--bg);
+        color: var(--text);
+        font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 48px 22px 64px;
+      }
+      header { margin-bottom: 28px; }
+      .eyebrow {
+        margin: 0 0 8px;
+        font-size: 12px;
+        font-weight: 650;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: clamp(26px, 4vw, 38px);
+        letter-spacing: -0.03em;
+      }
+      .lede { margin: 0; max-width: 62ch; color: var(--muted); }
+      .notice {
+        margin: 20px 0 0;
+        padding: 12px 14px;
+        border: 1px solid #3d3218;
+        border-radius: 10px;
+        background: #221c0e;
+        color: #f2d59b;
+        font-size: 13.5px;
+      }
+      .notice code { color: #ffe3a8; }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 26px 0 22px;
+      }
+      button {
+        padding: 10px 16px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      button:hover { border-color: #38506c; }
+      button.primary {
+        border-color: transparent;
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      button.primary:hover { background: #67e8f9; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 14px;
+      }
+      section {
+        padding: 18px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: linear-gradient(180deg, rgb(255 255 255 / 2%), transparent), var(--panel);
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: 12px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px 18px;
+        margin: 0;
+        font-size: 13.5px;
+      }
+      dt { color: var(--muted); }
+      dd {
+        margin: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 13px;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      .counter {
+        margin: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 40px;
+        font-weight: 650;
+        color: var(--accent);
+        line-height: 1;
+      }
+      .counter-label { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; }
+      #stage {
+        display: grid;
+        place-items: center;
+        min-height: 120px;
+        margin-top: 14px;
+        border: 1px dashed #33506b;
+        border-radius: 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #stage:fullscreen {
+        border: 0;
+        background: #000;
+        color: var(--accent);
+        font-size: 28px;
+      }
+      footer { margin-top: 30px; color: #6f7d92; font-size: 12px; }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Live probe</p>
+        <h1>Fullscreen Spoofer demo</h1>
+        <p class="lede">
+          This page reports what the browser tells it. With the extension enabled, the page should
+          always look fullscreen, visible and focused, even while the tab is in the background.
+        </p>
+        <p class="notice">
+          Serve this file over HTTP — <code>python3 -m http.server</code> — because browser
+          extensions do not inject content scripts into <code>file://</code> pages by default.
+        </p>
+      </header>
+
+      <div class="toolbar">
+        <button class="primary" id="request" type="button">Request fullscreen</button>
+        <button id="exit" type="button">Exit fullscreen</button>
+      </div>
+
+      <div class="grid">
+        <section>
+          <h2>Fullscreen API</h2>
+          <dl>
+            <dt>document.fullscreenElement</dt>
+            <dd id="fs-element">—</dd>
+            <dt>document.fullscreenEnabled</dt>
+            <dd id="fs-enabled">—</dd>
+            <dt>document.fullscreen</dt>
+            <dd id="fs-legacy">—</dd>
+          </dl>
+          <div id="stage">Fullscreen target</div>
+        </section>
+
+        <section>
+          <h2>Visibility &amp; focus</h2>
+          <dl>
+            <dt>document.hidden</dt>
+            <dd id="hidden">—</dd>
+            <dt>document.visibilityState</dt>
+            <dd id="visibility">—</dd>
+            <dt>document.hasFocus()</dt>
+            <dd id="focus">—</dd>
+          </dl>
+        </section>
+
+        <section>
+          <h2>Screen</h2>
+          <dl>
+            <dt>screen.width × height</dt>
+            <dd id="screen-size">—</dd>
+            <dt>screen.availWidth × availHeight</dt>
+            <dd id="screen-avail">—</dd>
+            <dt>screen.colorDepth</dt>
+            <dd id="screen-depth">—</dd>
+            <dt>outerWidth × outerHeight</dt>
+            <dd id="outer-size">—</dd>
+            <dt>screenX / screenY</dt>
+            <dd id="screen-pos">—</dd>
+          </dl>
+        </section>
+
+        <section>
+          <h2>Animation frames</h2>
+          <p class="counter" id="raf-count">0</p>
+          <p class="counter-label">requestAnimationFrame callbacks this second</p>
+          <p class="counter-label" id="raf-total">Total: 0</p>
+        </section>
+      </div>
+
+      <footer>
+        Tip: switch tabs, resize the window or press <code>Alt+Shift+F</code> to open the extension
+        popup. The counters update independently of focus.
+      </footer>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const stage = $('stage');
+      let frames = 0;
+      let total = 0;
+
+      function requestFullscreen() {
+        const result = stage.requestFullscreen();
+        if (result && typeof result.catch === 'function') {
+          result.catch((error) => console.warn('requestFullscreen rejected', error));
+        }
+      }
+
+      function exitFullscreen() {
+        const result = document.exitFullscreen();
+        if (result && typeof result.catch === 'function') {
+          result.catch((error) => console.warn('exitFullscreen rejected', error));
+        }
+      }
+
+      $('request').addEventListener('click', requestFullscreen);
+      $('exit').addEventListener('click', exitFullscreen);
+
+      ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange'].forEach((type) => {
+        document.addEventListener(type, () => {
+          $('fs-element').textContent = document.fullscreenElement
+            ? (document.fullscreenElement.id || document.fullscreenElement.tagName.toLowerCase())
+            : 'null';
+        });
+      });
+
+      function tick() {
+        frames += 1;
+        total += 1;
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+
+      setInterval(() => {
+        $('raf-count').textContent = String(frames);
+        $('raf-total').textContent = `Total: ${total}`;
+        frames = 0;
+      }, 1000);
+
+      function render() {
+        const element = document.fullscreenElement;
+        $('fs-element').textContent = element ? (element.id || element.tagName.toLowerCase()) : 'null';
+        $('fs-enabled').textContent = String(document.fullscreenEnabled);
+        $('fs-legacy').textContent = String(document.fullscreen ?? 'undefined');
+        $('hidden').textContent = String(document.hidden);
+        $('visibility').textContent = document.visibilityState;
+        $('focus').textContent = String(document.hasFocus());
+        $('screen-size').textContent = `${screen.width} × ${screen.height}`;
+        $('screen-avail').textContent = `${screen.availWidth} × ${screen.availHeight}`;
+        $('screen-depth').textContent = `${screen.colorDepth} / ${screen.pixelDepth}`;
+        $('outer-size').textContent = `${outerWidth} × ${outerHeight}`;
+        $('screen-pos').textContent = `${screenX} / ${screenY}`;
+      }
+
+      render();
+      setInterval(render, 250);
+      window.addEventListener('pageshow', render);
+    </script>
+  </body>
+</html>
