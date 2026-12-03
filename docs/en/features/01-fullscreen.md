@@ -64,10 +64,17 @@ browser chrome change, but the element's `:fullscreen` CSS state does not apply
 (see the limits below).
 
 `exitFullscreen()` does the same in reverse: it clears the tracked element,
-dispatches the change events synchronously, and resolves. The getter then falls
-back to the default element, so immediately after an exit `fullscreenElement`
-still reports `document.documentElement` — it does **not** become `null` while
-the feature is active.
+sets an `exited` flag, dispatches the change events synchronously, and resolves.
+The getter then checks three states in order:
+
+1. If a request is in flight (`requestedFullscreenElement` is connected), return it.
+2. If `exited` is true, return `null`.
+3. Otherwise return `document.documentElement` (the default illusion).
+
+This three-way state means **after an explicit exit, `fullscreenElement` becomes
+`null`**, which matches what a real `exitFullscreen()` does and lets sites like
+YouTube clear their fullscreen UI in their `fullscreenchange` handler. A fresh
+page that never called the API still sees the default illusion.
 
 ## Event behavior
 
@@ -107,14 +114,16 @@ what the API reports.
 In the page console with the feature on:
 
 ```ts
-document.fullscreenEnabled;                  // true
-document.fullscreenElement;                  // an Element (document.documentElement by default)
+// Three-way state
+document.fullscreenElement;                  // documentElement (default illusion)
 await document.documentElement.requestFullscreen();
-document.fullscreenElement === document.documentElement; // true
-document.fullscreen;                          // true (legacy)
-await document.exitFullscreen();
-document.fullscreenElement === document.documentElement; // still true — falls back to the default
+document.fullscreenElement === document.documentElement; // true — requested state
+document.exitFullscreen();
+document.fullscreenElement;                  // null — exited state
+document.fullscreen;                          // false (legacy)
 ```
+
+After the feature is toggled off or the origin is blocked, the getters delegate to the original browser implementation.
 
 That the promise resolved is the interesting assertion; the browser will not
 show any chrome change. To confirm the patch is on the prototype rather than the

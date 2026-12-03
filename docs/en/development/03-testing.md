@@ -52,12 +52,13 @@ which is also a test of the config handshake.
 Run in the page context.
 
 ```ts
-// Fullscreen
-document.fullscreenEnabled;                                  // true
-document.fullscreenElement;                                  // Element
-document.fullscreen;                                         // true
-await document.documentElement.requestFullscreen();          // resolves
-document.fullscreenElement === document.documentElement;      // true
+// Fullscreen (three-way state)
+document.fullscreenElement;                                  // documentElement (default)
+await document.documentElement.requestFullscreen();
+document.fullscreenElement === document.documentElement;      // true — requested
+document.exitFullscreen();
+document.fullscreenElement;                                  // null — exited
+document.fullscreen;                                         // false
 
 // Visibility / focus
 document.hidden;            // false
@@ -107,7 +108,7 @@ the master switch.
 | 7 | Toggle each feature | Only that feature's values change; others unaffected. |
 | 8 | All features off, master on | Values match native, but the patched descriptors are still installed and delegate — see the stealth note below. |
 | 9 | `requestFullscreen()` | Resolves; `fullscreenchange` fires synchronously; no browser chrome change. |
-| 10 | `exitFullscreen()` | Resolves; `fullscreenElement` still reports `document.documentElement`, not `null`. |
+| 10 | `exitFullscreen()` | Resolves; `fullscreenElement` becomes `null` (not `document.documentElement`). |
 | 11 | Background the tab, wait, foreground | No `visibilitychange`/`blur` delivered with events on. With events off, `visibilitychange` is delivered but window `blur` still is not if Focus is on. |
 | 12 | Animation pump on | `requestAnimationFrame` loop keeps counting while backgrounded; CPU rises. |
 | 13 | Animation pump off (default) | Loop stops while backgrounded. |
