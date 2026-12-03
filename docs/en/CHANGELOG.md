@@ -5,17 +5,17 @@ All notable changes to Fullscreen Spoofer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-`1.0.0` was the Manifest V2 prototype. `2.0.0` is the cross-browser Manifest V3
+`1.0.0` was the Manifest V2 prototype. `0.0.1` is the cross-browser Manifest V3
 rewrite. Compare links between tags are not published yet, so versions are
 listed without link references. The `1.0.0` prototype did not record a release
 date; it is preserved unchanged in `legacy/`.
 
 ## [Unreleased]
 
-No unreleased changes are recorded yet. Add entries here while `2.0.0` is being
-finalized, and move them into the `2.0.0` section at release.
+No unreleased changes are recorded yet. Add entries here while `0.0.1` is being
+finalized, and move them into the `0.0.1` section at release.
 
-## [2.0.0] - 2026-12-03
+## [0.0.1] - 2026-12-03
 
 Cross-browser Manifest V3 rewrite. Replaces the single-file MV2 prototype with
 a TypeScript source tree that builds into `dist/chrome` and `dist/firefox`.
@@ -100,7 +100,7 @@ Manifest V2 prototype: one `manifest.json` and one `spoof.js` content script at
 - A capture-phase `visibilitychange` listener that stopped immediate
   propagation.
 
-### Known weaknesses (fixed in 2.0.0)
+### Known weaknesses (fixed in 0.0.1)
 
 - Properties were redefined as own-properties on the `document` instance, which
   is detectable and does not match how browsers expose them.

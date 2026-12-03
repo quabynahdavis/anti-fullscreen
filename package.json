@@ -1,6 +1,6 @@
 {
   "name": "fullscreen-spoofer",
-  "version": "2.0.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "description": "Cross-browser extension that makes sites believe the page is fullscreen, focused and visible.",
