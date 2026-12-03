@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fullscreen Spoofer</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"></span>
+          <div class="brand-text">
+            <h1>Fullscreen Spoofer</h1>
+            <p class="version" id="version">v2.0.0</p>
+          </div>
+        </div>
+        <label class="switch master-switch">
+          <span class="sr-only">Enable Fullscreen Spoofer globally</span>
+          <input id="master" type="checkbox" role="switch" aria-label="Enable Fullscreen Spoofer globally" />
+          <span class="track" aria-hidden="true"></span>
+          <span class="switch-label">Enabled</span>
+        </label>
+      </header>
+
+      <section class="card" aria-labelledby="site-heading">
+        <div class="card-head">
+          <h2 id="site-heading">This site</h2>
+          <span class="pill" id="site-status" role="status">Active</span>
+        </div>
+        <p class="origin" id="site-origin">Checking…</p>
+        <label class="row switch-row" for="site-allow">
+          <span>Allow spoofing here</span>
+          <span class="switch">
+            <input id="site-allow" type="checkbox" role="switch" aria-describedby="site-note" />
+            <span class="track" aria-hidden="true"></span>
+          </span>
+        </label>
+        <p class="note" id="site-note" hidden>
+          Site controls are only available on <code>http</code> and <code>https</code> pages.
+          Global features still apply.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="features-heading">
+        <div class="card-head">
+          <h2 id="features-heading">Features</h2>
+        </div>
+        <div class="feature-list">
+          <label class="feature">
+            <input type="checkbox" data-feature="fullscreen" aria-describedby="desc-fullscreen" />
+            <span class="feature-text">
+              <span class="feature-name">Fullscreen</span>
+              <span class="feature-desc" id="desc-fullscreen">Report a fullscreen element and enable the API.</span>
+            </span>
+          </label>
+          <label class="feature">
+            <input type="checkbox" data-feature="visibility" aria-describedby="desc-visibility" />
+            <span class="feature-text">
+              <span class="feature-name">Visibility</span>
+              <span class="feature-desc" id="desc-visibility">Always report <code>visible</code> and not hidden.</span>
+            </span>
+          </label>
+          <label class="feature">
+            <input type="checkbox" data-feature="focus" aria-describedby="desc-focus" />
+            <span class="feature-text">
+              <span class="feature-name">Focus</span>
+              <span class="feature-desc" id="desc-focus">Keep <code>hasFocus()</code> true and hide blur.</span>
+            </span>
+          </label>
+          <label class="feature">
+            <input type="checkbox" data-feature="screen" aria-describedby="desc-screen" />
+            <span class="feature-text">
+              <span class="feature-name">Screen metrics</span>
+              <span class="feature-desc" id="desc-screen">Spoof screen size and window position.</span>
+            </span>
+          </label>
+          <label class="feature">
+            <input type="checkbox" data-feature="animation" aria-describedby="desc-animation" />
+            <span class="feature-text">
+              <span class="feature-name">Animation pump</span>
+              <span class="feature-desc" id="desc-animation">Best-effort rAF while the tab is hidden.</span>
+            </span>
+          </label>
+          <label class="feature">
+            <input type="checkbox" data-feature="events" aria-describedby="desc-events" />
+            <span class="feature-text">
+              <span class="feature-name">Event suppression</span>
+              <span class="feature-desc" id="desc-events">Drop visibility, blur and focus change events.</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="screen-heading">
+        <div class="card-head">
+          <h2 id="screen-heading">Screen profile</h2>
+        </div>
+        <label class="field" for="screen-profile">
+          <span>Reported resolution</span>
+          <select id="screen-profile">
+            <option value="current">Current screen</option>
+            <option value="1080p">1920 × 1080</option>
+            <option value="1440p">2560 × 1440</option>
+            <option value="4k">3840 × 2160</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </label>
+        <div class="custom-screen" id="custom-screen" hidden>
+          <label class="field field-inline" for="custom-width">
+            <span>Width</span>
+            <input id="custom-width" type="number" inputmode="numeric" min="320" max="16384" step="1" />
+          </label>
+          <label class="field field-inline" for="custom-height">
+            <span>Height</span>
+            <input id="custom-height" type="number" inputmode="numeric" min="320" max="16384" step="1" />
+          </label>
+          <span class="unit">px</span>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <button id="reset" class="button" type="button">Reset to defaults</button>
+        <p class="hint" id="save-status" role="status" aria-live="polite">Changes apply immediately.</p>
+      </footer>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
